@@ -1,0 +1,596 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Subscribe button animator</title>
+<meta name="description" content="An editor for an animated subscribe button that slides up, gets pressed by a pointer and switches to its subscribed state, exported as an MP4 video.">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800&family=Inter+Tight:wght@300;600&family=Poppins:wght@600;700&family=Space+Grotesk:wght@500;700&family=Archivo+Black&family=Press+Start+2P&family=Tilt+Neon&family=Orbitron:wght@700;800&family=Gochi+Hand&family=VT323&family=Bangers&display=swap" rel="stylesheet">
+<style>
+/* VOICE: a small studio tool, calm chrome, the button is the star.
+   IDEA: a video overlay monitor: stage on top, a strip of looks, then a mixing desk of controls.
+   PICTURE: the live stage, where the button slides up and gets pressed on loop.
+   COLOUR and TYPE: plum-black ground, white, rose accent, dusk support; Inter Tight 300 title + Inter.
+   LAYOUT: title row, stage and transport, preset tiles, control groups that wrap. */
+:root{color-scheme:dark;--bg:#1a0f1f;--panel:#24162b;--line:#3a2a42;--ink:#fff;--mute:#b9a9c9;--rose:#ff8fa3;--dusk:#8f7aa8}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+.wrap{max-width:1240px;margin:0 auto;padding:clamp(20px,3vw,40px) max(4vw,16px)}
+h2{font:600 20px/1.2 "Inter Tight",Inter,sans-serif;margin:28px 0 12px}
+:focus-visible{outline:2px solid var(--rose);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<style>
+header{display:flex;flex-wrap:wrap;align-items:end;justify-content:space-between;gap:12px 24px;margin-bottom:18px}
+h1{font:300 clamp(30px,4.4vw,48px)/1.05 "Inter Tight",Inter,sans-serif;margin:0;text-wrap:balance}
+.mode{font-size:13px;color:var(--mute);display:flex;align-items:flex-start;gap:8px;max-width:540px;margin:0}
+.dot{flex:none;width:9px;height:9px;margin-top:5px;border-radius:50%;background:var(--dusk)}
+.mode.on .dot{background:#5be39a}
+.mode code{color:var(--ink);overflow-wrap:anywhere}
+</style>
+<header>
+  <h1>Subscribe button animator</h1>
+  <p class="mode" id="mode"><span class="dot"></span><span id="modeTxt">Checking renderer…</span></p>
+</header>
+
+<style>
+.stage{position:relative;height:clamp(300px,46vw,480px);border-radius:14px;overflow:hidden;border:1px solid var(--line);background:#000}
+.stage>canvas{position:absolute;inset:0;width:100%;height:100%;display:block;object-fit:contain}
+.overlay{position:absolute;inset:0;pointer-events:none}
+.sub{position:absolute;left:0;top:0;pointer-events:auto;cursor:pointer;display:inline-flex;align-items:center;gap:.5em;white-space:nowrap;border-style:solid;transform-origin:center;margin:0}
+.sub svg{width:1.05em;height:1.05em;flex:none}
+.sub svg:empty{display:none}
+canvas .sub{position:static}
+.transport{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin-top:12px}
+.transport .hint{flex:1 1 220px;font-size:13px;color:var(--mute);margin:0}
+.btn{font:600 15px Inter,sans-serif;min-height:44px;padding:0 18px;border-radius:10px;border:1px solid var(--line);background:var(--panel);color:var(--ink);cursor:pointer}
+.btn.pri{background:var(--rose);color:#1a0f1f;border-color:var(--rose)}
+.btn:disabled{opacity:.5;cursor:default}
+.result{display:none;margin-top:14px;padding:14px;border:1px solid var(--line);border-radius:12px;background:var(--panel);gap:14px;align-items:center;grid-template-columns:minmax(0,260px) minmax(0,1fr)}
+.result.show{display:grid}
+.result video{width:100%;border-radius:8px;background:#000;display:block;max-height:260px}
+.result p{margin:0 0 10px;font-size:14px;color:var(--mute)}
+.bar{height:6px;border-radius:3px;background:#150b19;overflow:hidden;margin-top:12px;display:none}
+.bar.show{display:block}.bar i{display:block;height:100%;width:0;background:var(--rose)}
+@media(max-width:600px){.result{grid-template-columns:1fr}}
+</style>
+<div class="stage" id="stageBox">
+  <canvas id="cv" aria-label="Animated subscribe button preview">
+    <button class="sub" id="btn" type="button"><svg id="ic" viewBox="0 0 24 24" aria-hidden="true"></svg><span id="lbl">Subscribe</span></button>
+  </canvas>
+  <div class="overlay" id="overlay"></div>
+</div>
+<div class="bar" id="bar"><i></i></div>
+<div class="transport">
+  <button class="btn" id="replay" type="button">Replay</button>
+  <button class="btn" id="pause" type="button" aria-pressed="false">Pause</button>
+  <p class="hint" id="status">Click the button on the stage to press it yourself.</p>
+  <button class="btn pri" id="render" type="button">Render MP4</button>
+</div>
+<div class="result" id="result">
+  <video id="vid" controls loop muted playsinline></video>
+  <div><p id="resTxt"></p><button class="btn pri" id="save" type="button">Save MP4</button></div>
+</div>
+
+<style>
+.tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px}
+.tile{position:relative;height:104px;border-radius:12px;border:2px solid transparent;overflow:hidden;cursor:pointer;padding:0;display:grid;place-items:center;font:inherit}
+.tile[aria-pressed=true]{border-color:var(--rose)}
+.tile .mini{display:inline-flex;align-items:center;gap:.5em;white-space:nowrap;border-style:solid;pointer-events:none}
+.tile .mini svg{width:1.05em;height:1.05em}
+.tile .mini svg:empty{display:none}
+.tile .tn{position:absolute;left:6px;bottom:6px;font:600 12px/1 Inter,sans-serif;color:#fff;background:rgba(10,5,14,.72);padding:4px 7px;border-radius:6px}
+</style>
+<h2>Presets</h2>
+<div class="tiles" id="tiles"></div>
+
+<style>
+.desk{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:16px;margin-top:20px}
+fieldset{margin:0;border:1px solid var(--line);border-radius:12px;background:var(--panel);padding:14px 16px 16px;display:grid;gap:10px;align-content:start}
+legend{padding:0 6px;font-weight:600;color:var(--rose)}
+.row{display:grid;grid-template-columns:7.5em minmax(0,1fr) 3.4em;align-items:center;gap:10px;font-size:14px}
+.row.two{grid-template-columns:7.5em minmax(0,1fr)}
+.row output{text-align:right;color:var(--mute);font-variant-numeric:tabular-nums;font-size:13px}
+input[type=text],select{width:100%;font:16px Inter,sans-serif;color:var(--ink);background:#150b19;border:1px solid var(--line);border-radius:8px;padding:8px 10px;min-height:44px}
+input[type=range]{width:100%;accent-color:var(--rose);min-height:32px}
+input[type=color]{width:100%;height:38px;border:1px solid var(--line);border-radius:8px;background:#150b19;padding:3px}
+.checks{display:flex;flex-wrap:wrap;gap:4px 18px;font-size:14px}
+.checks label{display:flex;align-items:center;gap:8px;min-height:36px}
+.checks input{accent-color:var(--rose);width:18px;height:18px}
+</style>
+<h2>Fine-tune</h2>
+<div class="desk" id="desk">
+  <fieldset>
+    <legend>Text</legend>
+    <label class="row two">Label <input type="text" id="label" maxlength="40"></label>
+    <label class="row two">After press <input type="text" id="label2" maxlength="40"></label>
+    <label class="row two">Font <select id="font"></select></label>
+    <label class="row two">Icon <select id="icon"><option value="none">None</option><option value="bell">Bell</option><option value="play">Play</option><option value="heart">Heart</option><option value="star">Star</option><option value="plus">Plus</option><option value="check">Check</option></select></label>
+    <label class="row">Text size <input type="range" id="fs" min="12" max="48"><output></output></label>
+    <label class="row">Spacing <input type="range" id="ls" min="0" max="0.2" step="0.01"><output></output></label>
+    <div class="checks"><label><input type="checkbox" id="upper"> Uppercase</label></div>
+  </fieldset>
+  <fieldset>
+    <legend>Colors</legend>
+    <label class="row two">Button <input type="color" id="bg"></label>
+    <label class="row">Fill <input type="range" id="bgA" min="0" max="100"><output></output></label>
+    <div class="checks"><label><input type="checkbox" id="grad"> Gradient to</label></div>
+    <label class="row two">Gradient end <input type="color" id="bg2"></label>
+    <label class="row two">Text <input type="color" id="fg"></label>
+    <label class="row two">After press <input type="color" id="after"></label>
+    <label class="row">After fill <input type="range" id="afterA" min="0" max="100"><output></output></label>
+    <label class="row two">After text <input type="color" id="fg2"></label>
+    <label class="row two">Border <input type="color" id="bc"></label>
+    <label class="row two">Glow <input type="color" id="gc"></label>
+  </fieldset>
+  <fieldset>
+    <legend>Shape</legend>
+    <label class="row">Corners <input type="range" id="r" min="0" max="100"><output></output></label>
+    <label class="row">Padding <input type="range" id="px" min="10" max="60"><output></output></label>
+    <label class="row">Border <input type="range" id="bw" min="0" max="8"><output></output></label>
+    <label class="row">Text outline <input type="range" id="tstroke" min="0" max="4"><output></output></label>
+    <label class="row">Glow <input type="range" id="glow" min="0" max="50"><output></output></label>
+    <label class="row">Soft shadow <input type="range" id="sh" min="0" max="50"><output></output></label>
+    <label class="row">Hard shadow <input type="range" id="hard" min="0" max="14"><output></output></label>
+    <label class="row two">Shadow color <input type="color" id="hc"></label>
+  </fieldset>
+  <fieldset>
+    <legend>Effects</legend>
+    <label class="row">3D depth <input type="range" id="extrude" min="0" max="30"><output></output></label>
+    <label class="row">Pixelate <input type="range" id="pixel" min="0" max="10"><output></output></label>
+    <div class="checks">
+      <label><input type="checkbox" id="iso"> Isometric</label>
+      <label><input type="checkbox" id="sketch"> Sketchy lines</label>
+      <label><input type="checkbox" id="scan"> Scanlines</label>
+      <label><input type="checkbox" id="grain"> Grain</label>
+      <label><input type="checkbox" id="flicker"> Flicker in</label>
+      <label><input type="checkbox" id="burst"> Comic burst</label>
+    </div>
+    <label class="row two">Stage <select id="stage"><option value="studio">Studio dark</option><option value="light">Light</option><option value="green">Green screen</option><option value="flat">Flat color</option><option value="arcade">Arcade stars</option><option value="isogrid">Isometric grid</option><option value="synth">Synthwave</option><option value="brick">Night brick</option><option value="paper">Notebook</option><option value="halftone">Halftone</option><option value="crt">CRT glow</option><option value="blobs">Color blobs</option></select></label>
+    <label class="row two">Flat color <input type="color" id="stageColor"></label>
+    <label class="row two">Sparks <select id="sparks"><option value="none">None</option><option value="dot">Dots</option><option value="square">Pixels</option><option value="star">Stars</option><option value="confetti">Confetti</option></select></label>
+  </fieldset>
+  <fieldset>
+    <legend>Motion</legend>
+    <label class="row">Slide up <input type="range" id="slide" min="0" max="220"><output></output></label>
+    <label class="row">Press depth <input type="range" id="depth" min="0" max="30"><output></output></label>
+    <label class="row">Bounce <input type="range" id="bounce" min="0" max="2" step="0.1"><output></output></label>
+    <label class="row">Speed <input type="range" id="speed" min="0.5" max="2" step="0.1"><output></output></label>
+    <label class="row two">Frame feel <select id="steps" data-num><option value="0">Smooth</option><option value="24">Film 24 fps</option><option value="12">Choppy 12 fps</option><option value="8">Retro 8 fps</option></select></label>
+    <div class="checks">
+      <label><input type="checkbox" id="ripple"> Ripple</label>
+      <label><input type="checkbox" id="cursor"> Pointer</label>
+      <label><input type="checkbox" id="loop"> Loop</label>
+    </div>
+  </fieldset>
+  <fieldset>
+    <legend>Export</legend>
+    <label class="row two">Size <select id="fmt"><option value="1080">1920 × 1080 (16:9)</option><option value="720">1280 × 720 (16:9)</option><option value="sq">1080 × 1080 (square)</option><option value="vert">1080 × 1920 (vertical)</option></select></label>
+    <label class="row two">Frame rate <select id="fps" data-num><option value="30">30 fps</option><option value="60">60 fps</option></select></label>
+    <label class="row two">Loops <select id="loops" data-num><option value="1">1 loop</option><option value="2">2 loops</option><option value="3">3 loops</option></select></label>
+    <p style="margin:0;font-size:13px;color:var(--mute)">Pick Green screen under Stage to key the button over your footage.</p>
+    <button class="btn" id="resetStyle" type="button">Reset to preset</button>
+  </fieldset>
+</div>
+</div>
+
+<script>
+{
+/* ---------- data ---------- */
+const FONTS={'Inter':800,'Poppins':700,'Space Grotesk':700,'Archivo Black':400,'Press Start 2P':400,'Tilt Neon':400,'Orbitron':800,'Gochi Hand':400,'VT323':400,'Bangers':400};
+const STYLE0={font:'Inter',weight:800,fs:22,upper:false,ls:0,icon:'bell',bg:'#ff3b5c',bgA:100,grad:false,bg2:'#ff8a3d',fg:'#ffffff',after:'#3b2f45',afterA:100,fg2:'#ffffff',
+  r:14,px:28,bw:0,bc:'#000000',glow:0,gc:'#ff3b5c',tstroke:0,sh:22,hard:0,hc:'#000000',extrude:0,iso:false,pixel:0,scan:false,grain:false,sketch:false,flicker:false,burst:false,
+  stage:'studio',stageColor:'#ff9ecd',sparks:'dot',sc:'',steps:0,bounce:1};
+const PRESETS=[
+ ['classic','Classic',{}],
+ ['arcade','Pixel arcade',{font:'Press Start 2P',weight:400,fs:18,upper:true,icon:'play',bg:'#ffd23f',fg:'#1b1030',after:'#3ddc97',fg2:'#1b1030',r:0,px:24,bw:4,bc:'#1b1030',hard:6,hc:'#1b1030',sh:0,pixel:2,stage:'arcade',sparks:'square',sc:'#ffd23f',steps:12,bounce:.4}],
+ ['iso','Isometric block',{font:'Space Grotesk',weight:700,fs:24,bg:'#7c9cff',after:'#ff8fb1',r:12,px:30,extrude:18,iso:true,sh:18,stage:'isogrid',sparks:'confetti',bounce:1.2}],
+ ['neon','Neon sign',{font:'Tilt Neon',weight:400,fs:28,icon:'heart',bg:'#ff3cac',bgA:0,after:'#33e1ff',afterA:0,fg:'#ffe3f3',fg2:'#dffbff',r:100,px:32,bw:3,bc:'#ff3cac',glow:26,gc:'#ff3cac',sh:0,stage:'brick',flicker:true}],
+ ['synth','Synthwave',{font:'Orbitron',weight:800,fs:19,upper:true,ls:.08,icon:'play',bg:'#ff2fa0',grad:true,bg2:'#ff9a3c',after:'#6b2dff',r:8,px:32,glow:22,gc:'#ff4fd8',sh:0,stage:'synth',scan:true,sparks:'star',sc:'#ffd1f0'}],
+ ['push','Push 3D',{font:'Poppins',weight:700,fs:22,bg:'#2bb673',after:'#8a93a3',r:16,px:30,extrude:9,sh:20,stage:'light',bounce:1.5}],
+ ['glass','Frosted glass',{font:'Inter',weight:600,fs:21,bg:'#ffffff',bgA:18,after:'#ffffff',afterA:85,fg:'#ffffff',fg2:'#1e1b4b',r:100,px:30,bw:1,bc:'#ffffff',sh:30,stage:'blobs',sc:'#ffffff'}],
+ ['sketch','Sketchbook',{font:'Gochi Hand',weight:400,fs:32,icon:'star',bg:'#ffffff',after:'#ffe066',fg:'#1d1d1f',fg2:'#1d1d1f',r:18,px:30,sketch:true,sh:0,stage:'paper',grain:true,sparks:'star',sc:'#1d1d1f',steps:12}],
+ ['brutal','Brutalist',{font:'Archivo Black',weight:400,fs:22,upper:true,icon:'plus',bg:'#ffe500',fg:'#000000',after:'#ff5c00',fg2:'#000000',r:0,px:28,bw:3,bc:'#000000',hard:7,hc:'#000000',sh:0,stage:'flat',stageColor:'#ff9ecd',sparks:'square',sc:'#000000',bounce:.3}],
+ ['crt','CRT terminal',{font:'VT323',weight:400,fs:34,upper:true,icon:'none',bg:'#39ff7a',bgA:0,after:'#39ff7a',afterA:100,fg:'#39ff7a',fg2:'#031208',r:2,px:26,bw:2,bc:'#39ff7a',glow:14,gc:'#39ff7a',sh:0,stage:'crt',scan:true,flicker:true,sparks:'square'}],
+ ['comic','Comic pop',{font:'Bangers',weight:400,fs:34,ls:.04,icon:'star',bg:'#ff3d3d',after:'#2a6bff',r:12,px:30,bw:4,bc:'#111111',tstroke:2,hard:5,hc:'#111111',sh:0,stage:'halftone',sparks:'star',sc:'#111111',burst:true,bounce:1.6}],
+ ['mono','Minimal mono',{font:'Inter',weight:600,fs:18,icon:'none',bg:'#111111',after:'#e9e9ea',fg2:'#111111',r:100,px:26,sh:10,stage:'light',sparks:'none',bounce:.6}]];
+const DEF={...STYLE0,label:'Subscribe',label2:'Subscribed',preset:'classic',slide:120,depth:10,speed:1,ripple:true,cursor:true,loop:true,fmt:'1080',fps:30,loops:1};
+const ICONS={none:null,
+  bell:['M12 22a2.5 2.5 0 0 0 2.45-2h-4.9A2.5 2.5 0 0 0 12 22Zm7-6V11a7 7 0 0 0-5.5-6.84V3.5a1.5 1.5 0 0 0-3 0v.66A7 7 0 0 0 5 11v5l-2 2v1h18v-1l-2-2Z',0],
+  play:['M8 5.5v13a1 1 0 0 0 1.5.86l10.6-6.5a1 1 0 0 0 0-1.72L9.5 4.64A1 1 0 0 0 8 5.5Z',0],
+  heart:['M12 21s-7.5-4.6-9.5-9.2C1.2 8.6 3.2 5 6.7 5c2.1 0 3.6 1.2 5.3 3.1C13.7 6.2 15.2 5 17.3 5c3.5 0 5.5 3.6 4.2 6.8C19.5 16.4 12 21 12 21Z',0],
+  star:['M12 2.8l2.8 5.9 6.4.8-4.7 4.4 1.2 6.4L12 17.2l-5.7 3.1 1.2-6.4-4.7-4.4 6.4-.8Z',0],
+  plus:['M12 5v14M5 12h14',1],
+  check:['m5 12.5 4.5 4.5L19 7.5',1]};
+const P2D={};for(const k in ICONS)if(ICONS[k])P2D[k]=new Path2D(ICONS[k][0]);
+const svgOf=k=>{const i=ICONS[k];return !i?'':i[1]?`<path fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" d="${i[0]}"/>`:`<path fill="currentColor" d="${i[0]}"/>`};
+const iconNow=(st,sub)=>sub&&(st.icon==='bell'||st.icon==='plus')?'check':st.icon;
+
+const KEY='subBtnAnimator.v1';
+let S={...DEF};
+try{Object.assign(S,JSON.parse(localStorage.getItem(KEY)||'{}'))}catch(e){}
+for(const k in DEF)if(typeof S[k]!==typeof DEF[k])S[k]=DEF[k];
+const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}};
+
+/* ---------- color helpers ---------- */
+const rgb=h=>{const n=parseInt((h||'#000000').slice(1,7),16);return[n>>16&255,n>>8&255,n&255]};
+const hexA=(h,a)=>{const[r,g,b]=rgb(h);return`rgba(${r},${g},${b},${a})`};
+const shade=(h,k)=>{const f=c=>Math.round(k<0?c*(1+k):c+(255-c)*k);const[r,g,b]=rgb(h);return`rgb(${f(r)},${f(g)},${f(b)})`};
+const same=(a,b)=>a.toLowerCase()===b.toLowerCase();
+function cur(st,sub){
+  return{fill:sub?st.after:st.bg,fa:(sub?st.afterA:st.bgA)/100,fg:sub?st.fg2:st.fg,
+    bc:sub&&same(st.bc,st.bg)?st.after:st.bc,gc:sub&&same(st.gc,st.bg)?st.after:st.gc,grad:!sub&&st.grad}
+}
+function faceCSS(st,sub){
+  const c=cur(st,sub);
+  return{background:c.grad?`linear-gradient(135deg,${hexA(st.bg,c.fa)},${hexA(st.bg2,c.fa)})`:hexA(c.fill,c.fa),
+    color:c.fg,borderWidth:st.bw+'px',borderColor:c.bc,borderRadius:st.r+'px',
+    font:`${st.weight} ${st.fs}px/1 "${st.font}",system-ui,sans-serif`,padding:`${st.px*.55}px ${st.px}px`,
+    letterSpacing:st.ls+'em',textTransform:st.upper?'uppercase':'none',
+    textShadow:st.glow?`0 0 ${st.glow*.4}px ${c.gc}`:'none',webkitTextStroke:st.tstroke?`${st.tstroke}px ${c.bc}`:'0',paintOrder:'stroke fill'}
+}
+
+/* ---------- elements ---------- */
+const $=id=>document.getElementById(id);
+const cv=$('cv'),btn=$('btn'),lbl=$('lbl'),ic=$('ic'),overlay=$('overlay'),ctx=cv.getContext('2d');
+$('font').innerHTML=Object.keys(FONTS).map(f=>`<option>${f}</option>`).join('');
+
+/* ---------- renderer ---------- */
+const newApi='content' in HTMLCanvasElement.prototype;
+if(newApi){cv.setAttribute('content','drawable');btn.setAttribute('drawable','')}else cv.setAttribute('layoutsubtree','');
+let html=typeof ctx.drawElementImage==='function';
+function setMode(){
+  $('mode').classList.toggle('on',html);
+  $('modeTxt').innerHTML=html
+    ?'Rendering the live HTML button into canvas with <code>drawElementImage</code>'
+    :'This browser can\'t draw HTML into canvas yet, so the canvas paints the button itself. In Chrome, turn on <code>chrome://flags/#canvas-draw-element</code> to render the live HTML button.';
+  if(!html){overlay.appendChild(btn);btn.style.opacity=0}
+}
+setMode();
+
+/* ---------- sizing ---------- */
+let W=600,H=400,exporting=false;
+function fit(){if(exporting)return;const r=cv.getBoundingClientRect(),d=window.devicePixelRatio||1;W=r.width||600;H=r.height||400;cv.width=Math.round(W*d);cv.height=Math.round(H*d)}
+const ro=new ResizeObserver(fit);ro.observe(cv);fit();
+
+/* ---------- controls ---------- */
+const fmt={fs:v=>v+'px',ls:v=>(+v).toFixed(2),bgA:v=>v+'%',afterA:v=>v+'%',r:v=>v+'px',px:v=>v+'px',bw:v=>v+'px',tstroke:v=>v+'px',glow:v=>v,sh:v=>v,hard:v=>v+'px',
+  extrude:v=>v+'px',pixel:v=>v?v+'px':'off',slide:v=>v+'px',depth:v=>v+'%',bounce:v=>(+v).toFixed(1),speed:v=>(+v).toFixed(1)+'×'};
+let subscribed=false;
+function applyBtn(){
+  Object.assign(btn.style,faceCSS(S,subscribed));
+  lbl.textContent=(subscribed?S.label2:S.label)||' ';
+  ic.innerHTML=svgOf(iconNow(S,subscribed));
+  btn.setAttribute('aria-pressed',subscribed);
+}
+function bind(){
+  for(const k in DEF){
+    const el=$(k);if(!el||!('value' in el))continue;
+    if(el.type==='checkbox')el.checked=!!S[k];else el.value=S[k];
+    const out=el.parentElement.querySelector('output');if(out&&fmt[k])out.textContent=fmt[k](S[k]);
+  }
+  for(const t of document.querySelectorAll('.tile'))t.setAttribute('aria-pressed',t.dataset.id===S.preset);
+  applyBtn();
+}
+$('desk').addEventListener('input',e=>{
+  const el=e.target,k=el.id;if(!(k in DEF))return;
+  S[k]=el.type==='checkbox'?el.checked:el.type==='range'||'num' in el.dataset?+el.value:el.value;
+  if(k==='font')S.weight=FONTS[S.font]||700;
+  const out=el.parentElement.querySelector('output');if(out&&fmt[k])out.textContent=fmt[k](S[k]);
+  applyBtn();save();
+});
+function applyPreset(id){
+  const p=PRESETS.find(x=>x[0]===id)||PRESETS[0];
+  Object.assign(S,STYLE0,p[2],{preset:p[0]});
+  document.fonts.load(`${S.weight} 20px "${S.font}"`).catch(()=>{});
+  bind();save();restart();
+}
+$('resetStyle').addEventListener('click',()=>applyPreset(S.preset));
+
+/* preset tiles */
+const TILEBG={studio:'radial-gradient(#2a1733,#0e0812)',light:'radial-gradient(#ffffff,#e6e1ea)',green:'#00b140',arcade:'#0d0221',
+  isogrid:'repeating-linear-gradient(30deg,transparent 0 14px,rgba(90,110,200,.2) 14px 15px),repeating-linear-gradient(-30deg,transparent 0 14px,rgba(90,110,200,.2) 14px 15px),#eef1ff',
+  synth:'linear-gradient(#1a0536,#ff5ea8 62%,#12002a 62%)',brick:'#140e1c',paper:'repeating-linear-gradient(#fdfdfb 0 15px,rgba(80,130,220,.3) 15px 16px)',
+  halftone:'radial-gradient(#ff9f1c 30%,transparent 33%) 0 0/9px 9px,#ffd84d',crt:'radial-gradient(#0a2a12,#010603)',
+  blobs:'radial-gradient(circle at 20% 30%,#ff6ad5,transparent 50%),radial-gradient(circle at 80% 70%,#6a8cff,transparent 55%),radial-gradient(circle at 60% 10%,#44e6c3,transparent 45%),#1e1b4b'};
+$('tiles').innerHTML=PRESETS.map(([id,name,o])=>{
+  const st={...STYLE0,...o},css=faceCSS(st,false),sh=[];
+  if(st.hard)sh.push(`${st.hard}px ${st.hard}px 0 ${st.hc}`);
+  if(st.extrude)sh.push(`0 ${Math.min(st.extrude,12)}px 0 ${shade(st.bg,-.35)}`);
+  if(st.glow)sh.push(`0 0 ${st.glow*.6}px ${st.gc}`);
+  if(st.sh)sh.push(`0 ${st.sh*.3}px ${st.sh*.6}px rgba(0,0,0,.4)`);
+  css.boxShadow=sh.join(',')||'none';
+  css.transform=`scale(.58)${st.iso?' matrix(.866,.5,-.866,.5,0,0)':''}`;
+  const style=Object.entries(css).map(([k,v])=>k.replace(/[A-Z]/g,m=>'-'+m.toLowerCase()).replace(/^webkit/,'-webkit')+':'+v).join(';');
+  const bg=st.stage==='flat'?st.stageColor:TILEBG[st.stage];
+  return`<button class="tile" type="button" data-id="${id}" style="background:${bg}"><span class="mini" style="${style.replace(/"/g,"'")}"><svg viewBox="0 0 24 24" aria-hidden="true">${svgOf(st.icon)}</svg><span>Subscribe</span></span><span class="tn">${name}</span></button>`;
+}).join('');
+$('tiles').addEventListener('click',e=>{const t=e.target.closest('.tile');if(t)applyPreset(t.dataset.id)});
+
+/* ---------- timeline ---------- */
+const T=3.6;
+let t0=performance.now(),cycle=-1,fired=false,pressAt=-9,sparks=[],paused=false,pauseE=0,lastE=0;
+function restart(){t0=performance.now();cycle=-1;fired=false;pressAt=-9;sparks=[];subscribed=false;applyBtn();if(paused){pauseE=0}}
+const clamp=(x,a=0,b=1)=>Math.min(b,Math.max(a,x));
+const outBack=(x,c)=>1+(c+1)*(x-1)**3+c*(x-1)**2;
+const inOut=x=>x<.5?4*x*x*x:1-(-2*x+2)**3/2;
+const hash=n=>{const x=Math.sin(n*127.1+311.7)*43758.5453;return x-Math.floor(x)};
+function press(e,auto){
+  pressAt=e;subscribed=auto?true:!subscribed;applyBtn();
+  if(S.sparks==='none')return;
+  for(let i=0;i<20;i++){const a=Math.PI*2*i/20+Math.random()*.3,v=140+Math.random()*130;sparks.push({a,v,b:e,rot:Math.random()*6,ci:i%4})}
+}
+btn.addEventListener('click',()=>press(lastE,false));
+$('replay').addEventListener('click',restart);
+$('pause').addEventListener('click',()=>{
+  paused=!paused;$('pause').textContent=paused?'Play':'Pause';$('pause').setAttribute('aria-pressed',paused);
+  if(paused)pauseE=(performance.now()-t0)/1000*S.speed;else t0=performance.now()-pauseE/S.speed*1000;
+});
+if(matchMedia('(prefers-reduced-motion: reduce)').matches){$('pause').click();pauseE=T*.42}
+
+/* ---------- stages ---------- */
+let bgC=null,bgKey='';
+const STG={
+  studio(g){const r=g.createRadialGradient(W/2,H/2,0,W/2,H/2,Math.max(W,H)*.7);r.addColorStop(0,'#2a1733');r.addColorStop(1,'#0e0812');g.fillStyle=r;g.fillRect(0,0,W,H)},
+  light(g){const r=g.createRadialGradient(W/2,H/2,0,W/2,H/2,Math.max(W,H)*.7);r.addColorStop(0,'#ffffff');r.addColorStop(1,'#e2dce8');g.fillStyle=r;g.fillRect(0,0,W,H)},
+  green(g){g.fillStyle='#00b140';g.fillRect(0,0,W,H)},
+  flat(g){g.fillStyle=S.stageColor;g.fillRect(0,0,W,H)},
+  arcade(g){g.fillStyle='#0d0221';g.fillRect(0,0,W,H);for(let i=0;i<140;i++){g.fillStyle=i%5?'rgba(255,255,255,.55)':'#4df3ff';const s=i%7?2:3;g.fillRect(Math.floor(hash(i)*W),Math.floor(hash(i+99)*H),s,s)}
+    g.fillStyle='#2b0a4a';g.fillRect(0,H*.82,W,H*.18);g.fillStyle='#ff3df0';g.fillRect(0,H*.82,W,3)},
+  isogrid(g){g.fillStyle='#eef1ff';g.fillRect(0,0,W,H);g.strokeStyle='rgba(90,110,200,.18)';g.lineWidth=1;const t=Math.tan(Math.PI/6),sp=34;
+    for(let b=-W;b<H+W;b+=sp){g.beginPath();g.moveTo(0,b);g.lineTo(W,b+W*t);g.moveTo(0,b);g.lineTo(W,b-W*t);g.stroke()}
+    const r=g.createRadialGradient(W/2,H/2,0,W/2,H/2,Math.max(W,H)*.6);r.addColorStop(0,'rgba(255,255,255,.7)');r.addColorStop(1,'rgba(255,255,255,0)');g.fillStyle=r;g.fillRect(0,0,W,H)},
+  synth(g){const hz=H*.64,s=g.createLinearGradient(0,0,0,hz);s.addColorStop(0,'#1a0536');s.addColorStop(1,'#ff5ea8');g.fillStyle=s;g.fillRect(0,0,W,hz);
+    const R=H*.24,sy=hz-R*.35;g.save();g.beginPath();g.rect(0,0,W,sy);for(let i=0;i<6;i++){const y=sy+i*R*.14,hgt=R*.14-(i+1)*R*.018;g.rect(0,y,W,Math.max(1,hgt))}g.clip();
+    const sg=g.createLinearGradient(0,sy-R,0,sy+R);sg.addColorStop(0,'#ffe66d');sg.addColorStop(1,'#ff3d8b');g.fillStyle=sg;g.beginPath();g.arc(W/2,sy,R,0,7);g.fill();g.restore();
+    g.fillStyle='#12002a';g.fillRect(0,hz,W,H-hz)},
+  brick(g){g.fillStyle='#140e1c';g.fillRect(0,0,W,H);g.strokeStyle='rgba(255,255,255,.05)';g.lineWidth=1;for(let y=0,row=0;y<H;y+=26,row++){g.beginPath();g.moveTo(0,y);g.lineTo(W,y);g.stroke();
+    for(let x=(row%2)*32;x<W;x+=64){g.beginPath();g.moveTo(x,y);g.lineTo(x,y+26);g.stroke()}}
+    const r=g.createRadialGradient(W/2,H/2,0,W/2,H/2,Math.max(W,H)*.6);r.addColorStop(0,'rgba(0,0,0,0)');r.addColorStop(1,'rgba(0,0,0,.6)');g.fillStyle=r;g.fillRect(0,0,W,H)},
+  paper(g){g.fillStyle='#fdfdfb';g.fillRect(0,0,W,H);g.fillStyle='rgba(80,130,220,.22)';for(let y=40;y<H;y+=28)g.fillRect(0,y,W,1);g.fillStyle='rgba(230,80,80,.35)';g.fillRect(W*.1,0,1.5,H)},
+  halftone(g){g.fillStyle='#ffd84d';g.fillRect(0,0,W,H);g.fillStyle='#ff9f1c';const md=Math.hypot(W,H)/2;
+    for(let y=0;y<H+14;y+=14)for(let x=(y/14%2)*7;x<W+14;x+=14){const d=Math.hypot(x-W/2,y-H/2)/md;g.beginPath();g.arc(x,y,.6+5.2*d,0,7);g.fill()}},
+  crt(g){const r=g.createRadialGradient(W/2,H/2,0,W/2,H/2,Math.max(W,H)*.65);r.addColorStop(0,'#0b2e14');r.addColorStop(1,'#010603');g.fillStyle=r;g.fillRect(0,0,W,H)},
+  blobs(g){g.fillStyle='#1e1b4b';g.fillRect(0,0,W,H);for(const[x,y,rr,c]of[[.22,.3,.55,'#ff6ad5'],[.8,.72,.6,'#6a8cff'],[.62,.12,.45,'#44e6c3'],[.35,.85,.4,'#ffb86b']]){
+    const R=Math.max(W,H)*rr,r=g.createRadialGradient(W*x,H*y,0,W*x,H*y,R);r.addColorStop(0,c);r.addColorStop(1,hexA(c,0));g.fillStyle=r;g.fillRect(0,0,W,H)}}
+};
+function drawStage(e){
+  const key=[S.stage,S.stageColor,cv.width,cv.height,W,H].join();
+  if(key!==bgKey){bgKey=key;bgC=document.createElement('canvas');bgC.width=cv.width;bgC.height=cv.height;const g=bgC.getContext('2d');g.setTransform(cv.width/W,0,0,cv.height/H,0,0);(STG[S.stage]||STG.studio)(g)}
+  ctx.drawImage(bgC,0,0,W,H);
+  if(S.stage==='synth'){const hz=H*.64;ctx.save();ctx.strokeStyle='rgba(255,61,240,.75)';ctx.lineWidth=1.5;ctx.beginPath();
+    for(let i=-14;i<=14;i++){ctx.moveTo(W/2+i*W*.012,hz);ctx.lineTo(W/2+i*W*.16,H)}
+    const t=(e*.6)%1;for(let j=0;j<10;j++){const y=hz+(H-hz)*((j+t)/10)**2.2;ctx.moveTo(0,y);ctx.lineTo(W,y)}ctx.stroke();ctx.restore()}
+  if(S.stage==='arcade'){for(let i=0;i<14;i++){const on=hash(i*7+Math.floor(e*4))>.5;if(!on)continue;ctx.fillStyle='#fff';ctx.fillRect(Math.floor(hash(i+400)*W),Math.floor(hash(i+800)*H*.8),3,3)}}
+}
+
+/* ---------- post effects ---------- */
+const pc=document.createElement('canvas'),pctx=pc.getContext('2d');
+let noise=null,scanP=null,scanK=0;
+function post(e,k){
+  if(S.scan){
+    if(!scanP||scanK!==k){scanK=k;const s=document.createElement('canvas');s.width=1;s.height=Math.max(3,Math.round(3*k));const g=s.getContext('2d');g.fillStyle='rgba(0,0,0,.28)';g.fillRect(0,0,1,Math.max(1,Math.round(k)));scanP=ctx.createPattern(s,'repeat')}
+    ctx.save();ctx.setTransform(1,0,0,1,0,0);ctx.fillStyle=scanP;ctx.fillRect(0,0,cv.width,cv.height);ctx.restore();
+    const r=ctx.createRadialGradient(W/2,H/2,Math.min(W,H)*.35,W/2,H/2,Math.max(W,H)*.75);r.addColorStop(0,'rgba(0,0,0,0)');r.addColorStop(1,'rgba(0,0,0,.55)');ctx.fillStyle=r;ctx.fillRect(0,0,W,H)}
+  if(S.grain){
+    if(!noise){const n=document.createElement('canvas');n.width=n.height=160;const g=n.getContext('2d'),d=g.createImageData(160,160);
+      for(let i=0;i<d.data.length;i+=4){const v=Math.random()*255;d.data[i]=d.data[i+1]=d.data[i+2]=v;d.data[i+3]=255}g.putImageData(d,0,0);noise=ctx.createPattern(n,'repeat')}
+    const f=Math.floor(e*12);noise.setTransform(new DOMMatrix().translate(hash(f)*160,hash(f+1)*160));
+    ctx.save();ctx.setTransform(1,0,0,1,0,0);ctx.globalAlpha=.09;ctx.globalCompositeOperation='multiply';ctx.fillStyle=noise;ctx.fillRect(0,0,cv.width,cv.height);ctx.restore()}
+  if(S.pixel>0){
+    const sw=Math.max(1,Math.ceil(cv.width/(S.pixel*k))),shh=Math.max(1,Math.ceil(cv.height/(S.pixel*k)));
+    if(pc.width!==sw||pc.height!==shh){pc.width=sw;pc.height=shh}
+    pctx.imageSmoothingEnabled=true;pctx.drawImage(cv,0,0,sw,shh);
+    ctx.save();ctx.setTransform(1,0,0,1,0,0);ctx.imageSmoothingEnabled=false;ctx.drawImage(pc,0,0,cv.width,cv.height);ctx.restore()}
+}
+
+/* ---------- painted face (when HTML can't be drawn) ---------- */
+function paintFace(w,h,R,c,k){
+  ctx.beginPath();ctx.roundRect(-w/2,-h/2,w,h,R);
+  if(c.fa>0){if(c.grad){const g=ctx.createLinearGradient(-w/2,-h/2,w/2,h/2);g.addColorStop(0,hexA(S.bg,c.fa));g.addColorStop(1,hexA(S.bg2,c.fa));ctx.fillStyle=g}else ctx.fillStyle=hexA(c.fill,c.fa);ctx.fill()}
+  if(S.bw>0){ctx.lineWidth=S.bw;ctx.strokeStyle=c.bc;ctx.beginPath();ctx.roundRect(-w/2+S.bw/2,-h/2+S.bw/2,w-S.bw,h-S.bw,Math.max(0,R-S.bw/2));ctx.stroke()}
+  const text=(subscribed?S.label2:S.label)||'',t=S.upper?text.toUpperCase():text;
+  ctx.font=`${S.weight} ${S.fs}px "${S.font}",system-ui,sans-serif`;
+  try{ctx.letterSpacing=S.ls+'em'}catch(e){}
+  const ik=iconNow(S,subscribed),iw=ik!=='none'?S.fs*1.05:0,gap=iw?S.fs*.5:0,m=ctx.measureText(t),x0=-(iw+gap+m.width)/2;
+  if(S.glow){ctx.shadowColor=c.gc;ctx.shadowBlur=S.glow*.5*k}
+  if(iw){ctx.save();ctx.translate(x0,-iw/2);ctx.scale(iw/24,iw/24);if(ICONS[ik][1]){ctx.lineWidth=3;ctx.lineCap=ctx.lineJoin='round';ctx.strokeStyle=c.fg;ctx.stroke(P2D[ik])}else{ctx.fillStyle=c.fg;ctx.fill(P2D[ik])}ctx.restore()}
+  const ty=(m.actualBoundingBoxAscent-m.actualBoundingBoxDescent)/2;
+  if(S.tstroke){ctx.lineWidth=S.tstroke*2;ctx.lineJoin='round';ctx.strokeStyle=c.bc;ctx.strokeText(t,x0+iw+gap,ty)}
+  ctx.fillStyle=c.fg;ctx.fillText(t,x0+iw+gap,ty);
+  ctx.shadowColor='transparent';try{ctx.letterSpacing='0px'}catch(e){}
+}
+function sketchLines(w,h,R,seed,color){
+  const pts=[],n=10;
+  const corner=(cx,cy,a0)=>{for(let i=0;i<=3;i++){const a=a0+i*Math.PI/6;pts.push([cx+Math.cos(a)*R,cy+Math.sin(a)*R])}};
+  const hw=w/2,hh=h/2,r=Math.min(R,hh);R=r;
+  for(let i=0;i<n;i++)pts.push([-hw+r+(w-2*r)*i/n,-hh]);corner(hw-r,-hh+r,-Math.PI/2);
+  for(let i=0;i<n/2;i++)pts.push([hw,-hh+r+(h-2*r)*i/(n/2)]);corner(hw-r,hh-r,0);
+  for(let i=0;i<n;i++)pts.push([hw-r-(w-2*r)*i/n,hh]);corner(-hw+r,hh-r,Math.PI/2);
+  for(let i=0;i<n/2;i++)pts.push([-hw,hh-r-(h-2*r)*i/(n/2)]);corner(-hw+r,-hh+r,Math.PI);
+  ctx.strokeStyle=color;ctx.lineCap=ctx.lineJoin='round';
+  for(let pass=0;pass<2;pass++){ctx.lineWidth=pass?1.4:2.6;ctx.beginPath();
+    pts.forEach(([x,y],i)=>{const j=2.4,dx=(hash(seed*31+i+pass*97)-.5)*j,dy=(hash(seed*17+i+pass*53)-.5)*j;i?ctx.lineTo(x+dx,y+dy):ctx.moveTo(x+dx-3,y+dy)});
+    ctx.lineTo(pts[0][0]+4,pts[0][1]+(hash(seed+pass)-.5)*2);ctx.stroke()}
+}
+function shadowOnly(fn,blur,oy,color,k){
+  const m=ctx.getTransform(),OFF=30000;ctx.save();ctx.setTransform(m.a,m.b,m.c,m.d,m.e-OFF,m.f);
+  ctx.shadowColor=color;ctx.shadowBlur=blur*k;ctx.shadowOffsetX=OFF;ctx.shadowOffsetY=oy*k;ctx.fillStyle=ctx.strokeStyle='#000';fn();ctx.restore();
+}
+
+/* ---------- one frame ---------- */
+function render(eIn){
+  let e=S.steps?Math.floor(eIn*S.steps)/S.steps:eIn;lastE=e;
+  const stopped=!S.loop&&e/T>=.88;let c0=Math.floor(e/T),p=(e%T)/T;if(stopped){c0=0;p=.88}
+  if(c0!==cycle){cycle=c0;fired=false;subscribed=false;applyBtn()}
+  if(!fired&&p>=.46){fired=true;press(e,true)}
+  const w=btn.offsetWidth,h=btn.offsetHeight,R=Math.min(S.r,h/2),E=S.extrude,Hd=S.hard,k=cv.width/W;
+  const cx=W/2,cy=H/2-E/2,dep=S.depth/100,b=S.bounce;
+
+  let y=0,a=1;
+  if(p<.22){y=S.slide*(1-outBack(clamp(p/.22),.4+b));a=clamp(p/.1)}
+  if(p>.88){const q=inOut(clamp((p-.88)/.12));y=-24*q;a=1-q}
+  if(S.flicker&&p<.2)a*=[1,.15,1,1,.1,1,.5,1][Math.floor(e*24)%8];
+  const d=e-pressAt;let pk=0;
+  if(d>=0&&d<.1)pk=Math.sin(d/.1*Math.PI/2);
+  else if(d>=.1&&d<1.4){const x=d-.1;pk=Math.exp(-x*(11-4*b))*Math.cos(x*(10+6*b))}
+  const solid=E||Hd,sq=solid?1-dep*.25*pk:1-dep*pk,pp=clamp(pk,-.25,1);
+  const fx=Hd*Math.max(0,pk),fy=Hd*Math.max(0,pk)+E*.75*pp,c=cur(S,subscribed);
+  const base=[k,0,0,k,0,0];
+  const place=(dx,dy)=>{ctx.setTransform(...base);ctx.translate(cx+dx,cy+y+dy);ctx.scale(sq,sq);if(S.iso)ctx.transform(.866,.5,-.866,.5,0,0)};
+  const rr=()=>{ctx.beginPath();ctx.roundRect(-w/2,-h/2,w,h,R)};
+
+  ctx.setTransform(1,0,0,1,0,0);ctx.clearRect(0,0,cv.width,cv.height);ctx.setTransform(...base);
+  drawStage(e);
+  ctx.save();ctx.globalAlpha=a;
+  /* soft ground shadow */
+  if(S.sh>0){place(0,E);shadowOnly(()=>{rr();ctx.fill()},S.sh*(1-.5*Math.max(0,pk)),S.sh*.45*(1-.6*Math.max(0,pk)),S.stage==='light'||S.stage==='paper'?'rgba(40,20,50,.3)':'rgba(0,0,0,.55)',k)}
+  /* hard offset shadow */
+  if(Hd>0){place(Hd,Hd);rr();ctx.fillStyle=S.hc;ctx.fill()}
+  /* 3D depth: stacked layers, two shades when isometric */
+  if(E>0){
+    const side=c.fa<.5?c.bc:c.fill,sA=shade(side,-.32),sB=shade(side,-.5),start=Math.max(1,Math.ceil(E*.75*pp)+1);
+    const split=cx+.866*(w/2-h/2)*sq;
+    for(const[clipL,col]of S.iso?[[true,sB],[false,sA]]:[[null,sA]]){
+      ctx.save();if(clipL!==null){ctx.setTransform(...base);ctx.beginPath();clipL?ctx.rect(0,0,split,H):ctx.rect(split,0,W,H);ctx.clip()}
+      ctx.fillStyle=col;for(let i=E;i>=start;i--){place(0,i);rr();ctx.fill()}
+      ctx.restore()}
+  }
+  /* glow halo */
+  if(S.glow>0){place(fx,fy);for(let i=0;i<2;i++)shadowOnly(()=>{rr();if(c.fa<.4){ctx.lineWidth=Math.max(2,S.bw*2);ctx.stroke()}else ctx.fill()},S.glow*(i?1:.4),0,c.gc,k)}
+  /* comic burst */
+  if(S.burst&&d>=0&&d<.75){const q=clamp(d/.12),f=1-clamp((d-.45)/.3);ctx.save();ctx.setTransform(...base);ctx.translate(cx,cy+y);ctx.rotate(.2);ctx.globalAlpha=a*f;
+    const ro=Math.max(w,h)*.85*outBack(q,1.4),ri=ro*.62;ctx.beginPath();for(let i=0;i<32;i++){const rad=i%2?ri:ro*(1+.12*hash(i)),an=i/32*Math.PI*2;ctx.lineTo(Math.cos(an)*rad*1.25,Math.sin(an)*rad*.8)}
+    ctx.closePath();ctx.fillStyle='#ffe14d';ctx.fill();ctx.lineWidth=3;ctx.strokeStyle='#111';ctx.stroke();ctx.restore()}
+  /* face */
+  place(fx,fy);
+  if(html){try{ctx.drawElementImage(btn,-w/2,-h/2,w,h)}catch(err){html=false;setMode()}}
+  if(!html)paintFace(w,h,R,c,k);
+  if(S.sketch){place(fx,fy);sketchLines(w,h,R,S.steps?Math.floor(e*S.steps):Math.floor(e*12),c.fg)}
+  ctx.restore();
+  if(!html&&!exporting){btn.style.left=cx+'px';btn.style.top=cy+'px';
+    btn.style.transform=`translate(-50%,-50%) translate(${fx}px,${y+fy}px) scale(${sq})${S.iso?' matrix(.866,.5,-.866,.5,0,0)':''}`}
+  ctx.setTransform(...base);
+
+  /* ripple */
+  const acc=S.glow?c.gc:(c.fa<.5?c.bc:S.bg);
+  if(S.ripple&&d>=0&&d<.8){const q=d/.8,pad=8+70*inOut(q);ctx.save();ctx.globalAlpha=(1-q)*.8*a;ctx.strokeStyle=acc;ctx.lineWidth=3*(1-q)+1;
+    ctx.translate(cx+fx,cy+y+fy);if(S.iso)ctx.transform(.866,.5,-.866,.5,0,0);ctx.beginPath();ctx.roundRect(-w/2-pad,-h/2-pad,w+pad*2,h+pad*2,R+pad);ctx.stroke();ctx.restore()}
+  /* sparks */
+  sparks=sparks.filter(q=>e-q.b<.8);
+  const conf=[S.bg,S.after,'#ffd23f','#4df3ff'],sc=S.sc||acc,rx=(S.iso?.7:.5)*w+6,ry=(S.iso?.6:.5)*h+6;
+  for(const q of sparks){const t=e-q.b,u=t/.8,dist=q.v*t*(1-u*.5),x=cx+Math.cos(q.a)*(rx+dist),yy=cy+y+Math.sin(q.a)*(ry+dist)+60*t*t;
+    ctx.save();ctx.globalAlpha=(1-u)*a;ctx.fillStyle=S.sparks==='confetti'?conf[q.ci]:sc;ctx.translate(x,yy);const z=4*(1-u)+1.5;
+    if(S.sparks==='square'){ctx.fillRect(-z,-z,z*2,z*2)}
+    else if(S.sparks==='confetti'){ctx.rotate(q.rot+t*8);ctx.fillRect(-z*1.4,-z*.6,z*2.8,z*1.2)}
+    else if(S.sparks==='star'){ctx.rotate(q.rot+t*3);ctx.beginPath();for(let i=0;i<10;i++){const rr2=i%2?z*.9:z*2.2,an=i*Math.PI/5;ctx.lineTo(Math.cos(an)*rr2,Math.sin(an)*rr2)}ctx.fill()}
+    else{ctx.beginPath();ctx.arc(0,0,z*.8,0,7);ctx.fill()}
+    ctx.restore()}
+  /* pointer */
+  if(S.cursor&&p>.2&&p<.78){
+    const sx=cx+w/2+100,sy=cy+h/2+90,tx=cx+fx+w*(S.iso?.05:.18),ty=cy+fy+h*(S.iso?.35:.15);
+    const q=inOut(clamp((p-.24)/.2));let ox=0,oy=0,ca=clamp((p-.2)/.05);
+    if(p>.6){const z=inOut(clamp((p-.6)/.18));ox=60*z;oy=50*z;ca=1-z}
+    const px=sx+(tx-sx)*q+ox,py=sy+(ty-sy)*q+oy+y,cs=(1-.18*clamp(pk))*1.25;
+    ctx.save();ctx.globalAlpha=ca*a;ctx.translate(px,py);ctx.scale(cs,cs);ctx.beginPath();
+    ctx.moveTo(0,0);ctx.lineTo(0,17);ctx.lineTo(4.2,13.2);ctx.lineTo(7,19.5);ctx.lineTo(9.6,18.4);ctx.lineTo(6.9,12.3);ctx.lineTo(12.4,12.3);ctx.closePath();
+    ctx.fillStyle='#fff';ctx.strokeStyle='#120a16';ctx.lineWidth=1.4;ctx.lineJoin='round';ctx.shadowColor='rgba(0,0,0,.35)';ctx.shadowBlur=6*k;ctx.shadowOffsetY=2*k;ctx.fill();ctx.shadowColor='transparent';ctx.stroke();ctx.restore()}
+  post(e,k);
+}
+
+/* ---------- paint scheduling (paint event when HTML is drawn) ---------- */
+let pend=null;
+function flush(){if(!pend)return;const p=pend;pend=null;clearTimeout(p.t);render(p.e);p.res.forEach(f=>f())}
+function drawFrame(e){return new Promise(res=>{
+  if(html&&cv.requestPaint){if(pend){pend.e=e;pend.res.push(res);return}pend={e,res:[res],t:setTimeout(flush,120)};cv.requestPaint()}
+  else{render(e);res()}})}
+cv.addEventListener('paint',()=>{if(pend)flush();else if(html&&!exporting)render(lastE)});
+function loop(now){
+  if(!exporting){const e=paused?pauseE:(now-t0)/1000*S.speed;drawFrame(e)}
+  requestAnimationFrame(loop);
+}
+
+/* ---------- export ---------- */
+const FMT={'1080':[1920,1080],'720':[1280,720],sq:[1080,1080],vert:[1080,1920]};
+let lastBlob=null,lastName='',lastURL='';
+const raf=()=>new Promise(r=>requestAnimationFrame(r));
+const status=t=>{$('status').textContent=t};
+const prog=f=>{$('bar').classList.toggle('show',f!=null);$('bar').firstChild.style.width=((f||0)*100).toFixed(1)+'%'};
+let muxP=null;
+function loadMuxer(){return muxP||(muxP=new Promise((res,rej)=>{if(window.Mp4Muxer)return res();const s=document.createElement('script');s.src='https://cdn.jsdelivr.net/npm/mp4-muxer@5.2.2/build/mp4-muxer.js';s.onload=res;s.onerror=()=>{muxP=null;const er=new Error('Could not load the MP4 encoder');er.muxer=true;rej(er)};document.head.appendChild(s)}))}
+async function pickCodec(w,h,fps){
+  if(!window.VideoEncoder)return null;
+  for(const codec of['avc1.640033','avc1.64002A','avc1.640028','avc1.4D0033','avc1.42E033']){
+    const cfg={codec,width:w,height:h,bitrate:w*h>1e6?10e6:6e6,framerate:fps,avc:{format:'avc'}};
+    try{const r=await VideoEncoder.isConfigSupported(cfg);if(r.supported)return cfg}catch(e){}
+  }return null;
+}
+async function encodeWebCodecs(cfg,frames,fps){
+  await loadMuxer();
+  const muxer=new Mp4Muxer.Muxer({target:new Mp4Muxer.ArrayBufferTarget(),video:{codec:'avc',width:cfg.width,height:cfg.height,frameRate:fps},fastStart:'in-memory'});
+  let fail=null;const enc=new VideoEncoder({output:(ch,meta)=>muxer.addVideoChunk(ch,meta),error:e=>{fail=e}});
+  enc.configure(cfg);
+  for(let i=0;i<frames;i++){
+    if(fail)throw fail;
+    await raf();await drawFrame(i/fps*S.speed);
+    const vf=new VideoFrame(cv,{timestamp:Math.round(i*1e6/fps),duration:Math.round(1e6/fps)});
+    enc.encode(vf,{keyFrame:i%(fps*2)===0});vf.close();
+    while(enc.encodeQueueSize>8)await new Promise(r=>setTimeout(r,4));
+    prog((i+1)/frames);status(`Rendering frame ${i+1} of ${frames}`);
+  }
+  await enc.flush();enc.close();muxer.finalize();
+  return new Blob([muxer.target.buffer],{type:'video/mp4'});
+}
+async function encodeRecorder(frames,fps){
+  const mime=['video/mp4;codecs=avc1.42E01E','video/mp4','video/webm;codecs=vp9','video/webm'].find(m=>window.MediaRecorder&&MediaRecorder.isTypeSupported(m));
+  if(!mime)throw new Error('This browser has no video encoder. Try Chrome, Edge or Safari.');
+  const rec=new MediaRecorder(cv.captureStream(fps),{mimeType:mime,videoBitsPerSecond:8e6}),chunks=[];
+  rec.ondataavailable=e=>{if(e.data.size)chunks.push(e.data)};const done=new Promise(r=>rec.onstop=r);
+  rec.start();const dur=frames/fps,st=performance.now();
+  for(;;){await raf();const t=(performance.now()-st)/1000;if(t>dur)break;await drawFrame(t*S.speed);prog(t/dur);status('Recording in real time…')}
+  rec.stop();await done;return new Blob(chunks,{type:mime.split(';')[0]});
+}
+$('render').addEventListener('click',async()=>{
+  const[ew,eh]=FMT[S.fmt]||FMT['1080'],fps=S.fps||30,frames=Math.round(T/S.speed*S.loops*fps);
+  $('render').disabled=true;$('result').classList.remove('show');
+  const sc=Math.min(ew,eh)/540;exporting=true;W=ew/sc;H=eh/sc;cv.width=ew;cv.height=eh;
+  const wasHtml=html;
+  try{
+    await document.fonts.ready;restart();
+    const cfg=await pickCodec(ew,eh,fps);let blob;
+    if(cfg){try{blob=await encodeWebCodecs(cfg,frames,fps)}catch(err){
+      if(err&&err.name==='SecurityError'&&html){html=false;setMode();restart();blob=await encodeWebCodecs(cfg,frames,fps)}
+      else if(err&&err.muxer){restart();blob=await encodeRecorder(frames,fps)}else throw err}}
+    else blob=await encodeRecorder(frames,fps);
+    const ext=blob.type.includes('mp4')?'mp4':'webm';
+    lastBlob=blob;lastName=`subscribe-${S.preset}-${ew}x${eh}.${ext}`;
+    if(lastURL)URL.revokeObjectURL(lastURL);
+    lastURL=URL.createObjectURL(blob);$('vid').src=lastURL;
+    const mb=(blob.size/1048576).toFixed(1);
+    $('resTxt').textContent=`${ew} × ${eh}, ${fps} fps, ${(frames/fps).toFixed(1)} s, ${mb} MB`+(ext==='webm'?'. This browser could only make WebM.':'');
+    $('save').textContent=`Save ${ext.toUpperCase()}`;
+    $('result').classList.add('show');status('Done. Preview below.');
+  }catch(err){status('Render failed: '+(err&&err.message||err))}
+  finally{
+    exporting=false;prog(null);$('render').disabled=false;
+    if(wasHtml&&!html&&typeof ctx.drawElementImage==='function'){html=true;cv.appendChild(btn);btn.style.opacity='';btn.style.transform='';setMode()}
+    fit();restart();
+  }
+});
+$('save').addEventListener('click',()=>{
+  if(!lastBlob||!lastURL)return;
+  const a=document.createElement('a');a.href=lastURL;a.download=lastName;document.body.appendChild(a);a.click();a.remove();
+  status('Saved.');
+});
+
+bind();
+requestAnimationFrame(loop);
+}
+</script>
+</body>
+</html>
