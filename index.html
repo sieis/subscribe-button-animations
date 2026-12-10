@@ -573,7 +573,7 @@ $('render').addEventListener('click',async()=>{
     lastURL=URL.createObjectURL(blob);$('vid').src=lastURL;
     const mb=(blob.size/1048576).toFixed(1);
     $('resTxt').textContent=`${ew} × ${eh}, ${fps} fps, ${(frames/fps).toFixed(1)} s, ${mb} MB`+(ext==='webm'?'. This browser could only make WebM.':'');
-    $('save').textContent=`Save ${ext.toUpperCase()}`;
+    $('save').textContent=shareFile()?'Save to Photos':`Save ${ext.toUpperCase()}`;
     $('result').classList.add('show');status('Done. Preview below.');
   }catch(err){status('Render failed: '+(err&&err.message||err))}
   finally{
@@ -582,10 +582,23 @@ $('render').addEventListener('click',async()=>{
     fit();restart();
   }
 });
-$('save').addEventListener('click',()=>{
-  if(!lastBlob||!lastURL)return;
+/* On phones, hand the video to the share sheet so it can go to Photos; elsewhere, download it. */
+const mobile=matchMedia('(pointer:coarse)').matches;
+const shareFile=()=>{
+  if(!mobile||!lastBlob||!navigator.canShare)return null;
+  const f=new File([lastBlob],lastName,{type:lastBlob.type});
+  try{return navigator.canShare({files:[f]})?f:null}catch(e){return null}
+};
+function download(){
   const a=document.createElement('a');a.href=lastURL;a.download=lastName;document.body.appendChild(a);a.click();a.remove();
   status('Saved.');
+}
+$('save').addEventListener('click',async()=>{
+  if(!lastBlob||!lastURL)return;
+  const f=shareFile();
+  if(!f)return download();
+  try{await navigator.share({files:[f]});status('Saved.')}
+  catch(err){if(err&&err.name==='AbortError')status('Save cancelled.');else download()}
 });
 
 bind();

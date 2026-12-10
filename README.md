@@ -9,6 +9,7 @@ A browser tool for designing an animated subscribe button and exporting it as an
 - Export at 1920×1080, 1280×720, 1080×1080 or 1080×1920, at 30 or 60 fps
 - Green screen stage for keying over footage
 - Settings persist in `localStorage`
+- On phones, Save opens the share sheet so the video can go straight to Photos (iOS: Save Video; Android: Photos or Files). Desktop downloads the file.
 
 Export uses WebCodecs with [mp4-muxer](https://github.com/Vanilagy/mp4-muxer) (loaded from jsDelivr), and falls back to `MediaRecorder` where WebCodecs isn't available. In Chrome with `chrome://flags/#canvas-draw-element` enabled, the live HTML button is drawn into the canvas; elsewhere the canvas paints the button itself.
 
